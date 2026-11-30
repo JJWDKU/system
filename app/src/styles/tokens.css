@@ -1,0 +1,153 @@
+/*
+ * 디자인 토큰. 고객사(FN이노에듀) 홈페이지의 tokens.css 값과 화면 느낌을 따른다.
+ * 색·간격·모서리는 이 변수만 쓴다. 컴포넌트에 hex 값을 직접 쓰지 않는다.
+ */
+:root {
+  /* 고객사(FN이노에듀) 홈페이지 tokens.css 값. 글자·선은 "더 명확하고 진하게" 요청으로 한 단계 진하게 했다 (원래 #262626 / #6f6f6f / #e3e3e3) */
+  --color-brand: #0076c9;
+  --color-brand-strong: #005fa3;
+  --color-brand-soft: #e8f4fc;
+  --color-accent: #f26522;
+  --color-text: #1f1f1f;
+  --color-text-muted: #555b60;
+  --color-border: #d9dee3;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f5f9;
+  --color-on-brand: #ffffff;
+  --color-on-brand-line: rgba(255, 255, 255, 0.6);
+  --color-on-brand-hover: rgba(255, 255, 255, 0.14);
+
+  /* 고객사 홈페이지 화면에 쓰인 값 (메가메뉴 글자, 진한 테두리, 푸터) */
+  /*
+   * 남색 계열은 역량평가 컨설팅 사이트(leadersinsight.co.kr) 벤치마킹: 제목은 짙은 남색, 핵심어는 진한 파랑.
+   * 흰 글자 / --color-navy 대비 16.5:1, --color-ink-blue / 흰 바탕 대비 8.8:1
+   */
+  --color-heading: #101d40;
+  --color-navy: #101d40;
+  --color-navy-soft: #253547;
+  --color-ink-blue: #0f4a8d;
+  --color-text-sub: #333a3f;
+  --color-border-strong: #b9c3cb;
+  --color-footer-bg: #1f2223;
+  --color-footer-line: #3a3f42;
+  --color-footer-text: #9aa4aa;
+  --color-footer-strong: #d6dadd;
+
+  /* 마우스를 올린 카드와 팝업에만 쓰는 그림자 */
+  --shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.08);
+  /* 팝업 뒤 어두운 배경 */
+  --color-backdrop: rgba(17, 17, 17, 0.55);
+  --color-danger: #ec0027;
+
+  /*
+   * 평가 수준(상태) 색. 고객사 사이트에 없는 색이라 도윤 브랜치 front_design.md의 제안값을 쓴다.
+   * 글자색 / 배경색 대비는 모두 4.5:1 이상 (우수 4.55, 보통 5.18, 보완 필요 4.70)
+   * "N개 미입력" 경고는 보통(mid) 색을 쓴다.
+   */
+  --color-level-good: #1f7a4f;
+  --color-level-good-soft: #dff2e8;
+  --color-level-mid: #8a5a00;
+  --color-level-mid-soft: #fbefd0;
+  --color-level-low: #b23a48;
+  --color-level-low-soft: #f8e1e4;
+
+  /*
+   * 점수 수준 색 (5점 척도 8구간, 고객 확정 양식). 낮은 수준 1 → 높은 수준 8.
+   * 비슷한 수준끼리 같은 색 계열에서 명암만 다르게: 파랑(8·7·6) → 회색(5) → 노랑·주황·빨강(4·3·2·1).
+   * 글자색 / 배경색 대비는 모두 4.5:1 이상. 값의 원본은 src/lib/scale5.ts의 GRADE_COLORS이고, scale5.test.ts가 같은지 확인한다.
+   * 위의 --color-level-* 는 오류·경고·성공 같은 상태 표시에만 쓴다. 점수 수준에는 쓰지 않는다.
+   */
+  --color-grade-8: #0b4a9e;
+  --color-grade-8-soft: #d4e4f8;
+  --color-grade-7: #0b62b3;
+  --color-grade-7-soft: #d9eafa;
+  --color-grade-6: #0a6a90;
+  --color-grade-6-soft: #d8eff8;
+  --color-grade-5: #4b5762;
+  --color-grade-5-soft: #e6eaee;
+  --color-grade-4: #8a5a00;
+  --color-grade-4-soft: #fbefd0;
+  --color-grade-3: #9c470a;
+  --color-grade-3-soft: #fde2cd;
+  --color-grade-2: #ad2f28;
+  --color-grade-2-soft: #fad8d4;
+  --color-grade-1: #8c1224;
+  --color-grade-1-soft: #f4c3ca;
+
+  /* 막대그래프의 전체 평균 막대 (점수 수준 색과 구분되는 중성 회색) */
+  --color-chart-avg: #9aa5ad;
+
+  --font-base: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+
+  /* 움직임 시간 (부드럽게: 조금 길게, 끝에서 천천히 멈추는 곡선) */
+  --m-in: 180ms;
+  --m-out: 260ms;
+  --m-press: 90ms;
+  --m-panel: 280ms;
+  --m-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-pill: 999px;
+
+  --container-max: 1320px;
+  --container-padding: clamp(16px, 4vw, 32px);
+  --header-height: 64px;
+  --gnb-height: 64px;
+
+  --z-header: 100;
+  --z-overlay: 1000;
+  --z-modal: 1100;
+}
+
+/*
+ * UX 디자인 변경 (덮어쓰기): 숯색 헤더·메가메뉴, 채도를 낮춘 파랑, 둥근 모서리, 부드러운 움직임.
+ * 점수 수준 8색(--color-grade-*)과 오류·경고·성공 색(--color-level-*)은 바꾸지 않는다.
+ */
+:root {
+  --mt-chrome: #2c313a;
+  --mt-chrome-2: #353b45;
+  --mt-line: #48505c;
+  --mt-on-dark: #f2f4f7;
+  --mt-on-dark-muted: #c2c8d1;
+  --mt-blue-on-dark: #9db8f2;
+  --mt-band: #f0f3f8;
+
+  --color-brand: #2f62d0;
+  --color-brand-strong: #234da8;
+  --color-brand-soft: #edf2fc;
+  --color-heading: #1f2329;
+  --color-navy: #2c313a;
+  --color-ink-blue: #234da8;
+  --color-text: #262a30;
+  --color-text-sub: #3a3f47;
+  --color-text-muted: #5c636e;
+  --color-border: #e3e6eb;
+  --color-border-strong: #c5cbd4;
+  --color-surface-muted: #f6f7f9;
+  --color-footer-bg: #2c313a;
+  --color-footer-line: #48505c;
+  --color-footer-text: #a9b0ba;
+  --color-footer-strong: #e4e7ec;
+  --shadow-hover: 0 10px 28px rgba(31, 35, 41, 0.12);
+  --m-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --m-open: 320ms;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --mt-radius-pop: 14px;
+  --color-backdrop: rgba(44, 49, 58, 0.5);
+  --mt-on-dark-2: #e4e7ec;
+  --mt-shadow-fab: 0 4px 14px rgba(31, 35, 41, 0.14);
+  --mt-shadow-pop: 0 24px 60px rgba(20, 23, 28, 0.32);
+}

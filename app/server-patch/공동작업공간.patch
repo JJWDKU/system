@@ -1,0 +1,253 @@
+diff --git a/eval-board/server/app/main.py b/eval-board/server/app/main.py
+index 0905eb3..4796ecc 100644
+--- a/eval-board/server/app/main.py
++++ b/eval-board/server/app/main.py
+@@ -23,7 +23,7 @@ from .llm import CallModel, config_from_env, make_call_model
+ from .rubric import MAX_FILE_BYTES, RubricError, extract_document_text, structure_rubric
+ from .schemas import ChangesRequest, FeedbackRequest, LoginRequest, PasswordRequest, RegisterRequest, Row, ScoreRequest, WorkspaceRequest
+ from .scoring import compute_all
+-from .store import Store, StoreError, store_from_env
++from .store import TEAM_OWNER, Store, StoreError, store_from_env
+ 
+ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+ 
+@@ -63,6 +63,9 @@ def create_app(call: CallModel | None = _UNSET, dist_dir: Path | None = DEFAULT_
+         call = None if cfg.provider == "local" else make_call_model(cfg)
+     if store is _UNSET:
+         store = store_from_env(os.environ.get("DATABASE_URL"))
++    shared = store is not None and os.environ.get("SHARED_WORKSPACE", "") in ("1", "true", "yes")
++    if shared:
++        store.ensure_team_owner()
+     jobs = AiJobs(load_pipeline() if pipeline is _UNSET else pipeline)
+     if register_code is _UNSET:
+         register_code = os.environ.get("REGISTER_CODE", "")
+@@ -117,6 +120,7 @@ def create_app(call: CallModel | None = _UNSET, dist_dir: Path | None = DEFAULT_
+             "db": store is not None,   # DB 주소는 알려 주지 않는다. 연결 여부만.
+             "aiPipeline": jobs.run is not None,
+             "signup": "open" if register_code is None else ("code" if register_code else "closed"),   # 코드 값은 알려 주지 않는다
++            "shared": shared,   # 공동 작업 공간: 모든 운영자가 같은 고객사·프로젝트를 함께 본다
+         }
+ 
+     # ---------------- 운영자 로그인 · 작업 공간 (DB) ----------------
+@@ -186,22 +190,34 @@ def create_app(call: CallModel | None = _UNSET, dist_dir: Path | None = DEFAULT_
+             need_store().end_session(token)
+         return {"ok": True}
+ 
++    # 공동 작업 공간(SHARED_WORKSPACE=1)이면 모든 운영자가 같은 작업 공간(주인 TEAM_OWNER)을 읽고 쓴다.
++    # 운영자 계정·로그인은 그대로 따로이고, 누가 고쳤는지는 화면이 updatedBy·createdBy로 남긴다.
++    def owner_of(op: dict) -> str:
++        return TEAM_OWNER if shared else op["id"]
++
+     @app.get("/api/workspace")
+     def workspace_get(authorization: str | None = Header(None)):
+         op = need_operator(authorization)
+-        data, version = need_store().load_workspace(op["id"])
+-        return {"data": data, "version": version}
++        data, version = need_store().load_workspace(owner_of(op))
++        return {"data": data, "version": version, "shared": shared}
++
++    # 버전만 (공동 작업일 때 다른 운영자가 고쳤는지 몇 초마다 가볍게 묻는다)
++    @app.get("/api/workspace/version")
++    def workspace_version(authorization: str | None = Header(None)):
++        op = need_operator(authorization)
++        version, by, at = need_store().workspace_version(owner_of(op))
++        return {"version": version, "updatedBy": by, "updatedAt": at}
+ 
+     @app.put("/api/workspace")
+     def workspace_put(req: WorkspaceRequest, authorization: str | None = Header(None)):
+         op = need_operator(authorization)
+-        return {"ok": True, "version": need_store().save_workspace(op["id"], req.data, req.version)}
++        return {"ok": True, "version": need_store().save_workspace(owner_of(op), req.data, req.version, op["name"])}
+ 
+     # 바뀐 것만 저장 (화면이 직전 저장과 비교해 보낸 추가·수정·삭제)
+     @app.post("/api/workspace/changes")
+     def workspace_changes(req: ChangesRequest, authorization: str | None = Header(None)):
+         op = need_operator(authorization)
+-        return {"ok": True, "version": need_store().apply_changes(op["id"], req.changes, req.activeProjectId, req.version)}
++        return {"ok": True, "version": need_store().apply_changes(owner_of(op), req.changes, req.activeProjectId, req.version, op["name"])}
+ 
+     @app.post("/api/score")
+     def score(req: ScoreRequest):
+diff --git a/eval-board/server/app/store.py b/eval-board/server/app/store.py
+index 73b6170..2a82b0c 100644
+--- a/eval-board/server/app/store.py
++++ b/eval-board/server/app/store.py
+@@ -34,6 +34,8 @@ from datetime import date, datetime, timedelta, timezone
+ from typing import Any
+ 
+ RETENTION_DAYS = 365
++# 공동 작업 공간의 주인. 작업 공간 표는 운영자(operators)를 가리키므로, 로그인할 수 없는 운영자 줄을 하나 만들어 둔다.
++TEAM_OWNER = "team"
+ SESSION_DAYS = 1           # "로그인 유지"를 안 고르면
+ SESSION_REMEMBER_DAYS = 30
+ MAX_WORKSPACE_BYTES = 5 * 1024 * 1024
+@@ -72,6 +74,8 @@ CREATE TABLE IF NOT EXISTS workspace_meta (
+   version           BIGINT NOT NULL DEFAULT 0,
+   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+ );
++-- 마지막으로 저장한 운영자 이름 (공동 작업 공간에서 "○○ 님이 고친 내용을 불러왔어요" 안내용)
++ALTER TABLE workspace_meta ADD COLUMN IF NOT EXISTS updated_by TEXT;
+ CREATE TABLE IF NOT EXISTS companies (
+   operator_id TEXT NOT NULL REFERENCES operators(id) ON DELETE CASCADE,
+   id          TEXT NOT NULL,
+@@ -453,7 +457,22 @@ class Store:
+                     "dueDate": du.isoformat() if du else None, "updatedAt": ua, "updatedBy": ub}, x))
+         return {"companies": companies, "projects": projects, "activeProjectId": meta[0]}, meta[1]
+ 
+-    def save_workspace(self, operator_id: str, data: Any, base_version: int) -> int:
++    def ensure_team_owner(self) -> None:
++        """공동 작업 공간 주인 줄. 비밀번호 해시가 '!'라 어떤 비밀번호로도 로그인되지 않고, 아이디 규칙에도 맞지 않는다."""
++        with self._conn() as c:
++            c.execute("INSERT INTO operators (id, login_id, name, password_hash) VALUES (%s, %s, %s, '!')"
++                      " ON CONFLICT (id) DO NOTHING", (TEAM_OWNER, "__team__", "공동 작업 공간"))
++
++    def workspace_version(self, operator_id: str) -> tuple[int, str | None, str | None]:
++        """(버전, 마지막으로 저장한 운영자 이름, 저장 시각)"""
++        with self._conn() as c:
++            row = c.execute("SELECT version, updated_by, updated_at FROM workspace_meta WHERE operator_id = %s",
++                            (operator_id,)).fetchone()
++        if not row:
++            return 0, None, None
++        return row[0], row[1], row[2].isoformat() if row[2] else None
++
++    def save_workspace(self, operator_id: str, data: Any, base_version: int, by: str | None = None) -> int:
+         """읽어 간 버전(base_version)이 지금 버전과 같을 때만 저장하고 새 버전을 돌려준다.
+         다르면 다른 기기·창에서 먼저 고친 것이므로 덮어쓰지 않고 409.
+         그 운영자의 고객사·프로젝트를 한 번에(트랜잭션) 지우고 다시 넣는다."""
+@@ -464,15 +483,15 @@ class Store:
+         with self._conn() as c:
+             if base_version == 0:
+                 row = c.execute(
+-                    "INSERT INTO workspace_meta (operator_id, active_project_id, version) VALUES (%s, %s, 1)"
++                    "INSERT INTO workspace_meta (operator_id, active_project_id, version, updated_by) VALUES (%s, %s, 1, %s)"
+                     " ON CONFLICT (operator_id) DO NOTHING RETURNING version",
+-                    (operator_id, data.get("activeProjectId")),
++                    (operator_id, data.get("activeProjectId"), by),
+                 ).fetchone()
+             else:
+                 row = c.execute(
+-                    "UPDATE workspace_meta SET active_project_id = %s, version = version + 1, updated_at = now()"
++                    "UPDATE workspace_meta SET active_project_id = %s, version = version + 1, updated_at = now(), updated_by = %s"
+                     " WHERE operator_id = %s AND version = %s RETURNING version",
+-                    (data.get("activeProjectId"), operator_id, base_version),
++                    (data.get("activeProjectId"), by, operator_id, base_version),
+                 ).fetchone()
+             if not row:
+                 raise StoreError("다른 컴퓨터나 창에서 먼저 고친 내용이 있어 저장하지 않았습니다. 새로고침하면 최신 내용을 불러옵니다.", 409)
+@@ -501,7 +520,7 @@ class Store:
+                 for key, g in (p.get("guides") or {}).items():
+                     cur.execute(SQL_GUIDE, _guide_params(operator_id, pid, key, g))
+ 
+-    def apply_changes(self, operator_id: str, changes: Any, active_project_id: str | None, base_version: int) -> int:
++    def apply_changes(self, operator_id: str, changes: Any, active_project_id: str | None, base_version: int, by: str | None = None) -> int:
+         """바뀐 것만 저장: 화면이 직전 저장과 비교해 보낸 추가·수정(upsert)·삭제(delete)만 그 줄에 반영한다.
+         버전이 다르면(다른 창·기기에서 먼저 고침) 409. 처음 저장(버전 0)은 전체 저장(save_workspace)으로 해야 한다."""
+         if base_version <= 0:
+@@ -518,9 +537,9 @@ class Store:
+         dl = lambda k: ops[k].get("delete", [])   # noqa: E731
+         with self._conn() as c:
+             row = c.execute(
+-                "UPDATE workspace_meta SET active_project_id = %s, version = version + 1, updated_at = now()"
++                "UPDATE workspace_meta SET active_project_id = %s, version = version + 1, updated_at = now(), updated_by = %s"
+                 " WHERE operator_id = %s AND version = %s RETURNING version",
+-                (active_project_id, operator_id, base_version),
++                (active_project_id, by, operator_id, base_version),
+             ).fetchone()
+             if not row:
+                 raise StoreError("다른 컴퓨터나 창에서 먼저 고친 내용이 있어 저장하지 않았습니다. 새로고침하면 최신 내용을 불러옵니다.", 409)
+diff --git a/eval-board/server/tests/test_shared_workspace.py b/eval-board/server/tests/test_shared_workspace.py
+new file mode 100644
+index 0000000..70fef54
+--- /dev/null
++++ b/eval-board/server/tests/test_shared_workspace.py
+@@ -0,0 +1,77 @@
++"""공동 작업 공간(SHARED_WORKSPACE=1): 운영자 여러 명이 같은 고객사·프로젝트를 함께 보고 고친다.
++DB가 필요한 시험은 TEST_DATABASE_URL 이 있을 때만 돈다."""
++import os
++
++import pytest
++from fastapi.testclient import TestClient
++
++from app.main import create_app
++from app.store import TEAM_OWNER, Store
++
++DB = os.environ.get("TEST_DATABASE_URL")
++needs_db = pytest.mark.skipif(not DB, reason="TEST_DATABASE_URL 없음")
++
++WS = {"companies": [{"id": "c1", "name": "가상전자", "createdAt": "2026-11-18", "createdBy": "김운영"}],
++      "projects": [], "activeProjectId": None}
++
++
++def make(shared: bool, monkeypatch):
++    monkeypatch.setenv("SHARED_WORKSPACE", "1" if shared else "")
++    store = Store(DB)
++    with store._conn() as c:
++        c.execute("TRUNCATE operators CASCADE")
++    return TestClient(create_app(call=None, store=store, register_code=None)), store
++
++
++def login(c, name, login_id):
++    r = c.post("/api/auth/register", json={"name": name, "loginId": login_id, "password": "pass-1234"})
++    assert r.status_code == 200, r.text
++    return {"authorization": f"Bearer {r.json()['token']}"}
++
++
++@needs_db
++def test_shared_workspace_is_seen_by_every_operator(monkeypatch):
++    c, _ = make(True, monkeypatch)
++    assert c.get("/api/health").json()["shared"] is True
++    a, b = login(c, "김운영", "kim"), login(c, "이운영", "lee")
++    assert c.put("/api/workspace", json={"data": WS, "version": 0}, headers=a).json()["version"] == 1
++    got = c.get("/api/workspace", headers=b).json()
++    assert got["shared"] is True and got["version"] == 1
++    assert got["data"]["companies"][0]["name"] == "가상전자"
++    assert got["data"]["companies"][0]["createdBy"] == "김운영"   # 표에 없는 칸도 그대로
++    v = c.get("/api/workspace/version", headers=b).json()
++    assert v["version"] == 1 and v["updatedBy"] == "김운영"
++
++
++@needs_db
++def test_shared_workspace_rejects_stale_save_and_names_who_saved(monkeypatch):
++    c, _ = make(True, monkeypatch)
++    a, b = login(c, "김운영", "kim"), login(c, "이운영", "lee")
++    c.put("/api/workspace", json={"data": WS, "version": 0}, headers=a)
++    up = {"companies": {"upsert": [{"data": {"id": "c2", "name": "예시물산", "createdAt": "2026-11-18"}, "sort": 1}]}}
++    assert c.post("/api/workspace/changes", json={"version": 1, "changes": up}, headers=b).json()["version"] == 2
++    # 김운영은 아직 버전 1을 들고 있다 → 409, 덮어쓰지 않는다
++    stale = {"companies": {"upsert": [{"data": {"id": "c3", "name": "늦은회사", "createdAt": "2026-11-18"}, "sort": 2}]}}
++    assert c.post("/api/workspace/changes", json={"version": 1, "changes": stale}, headers=a).status_code == 409
++    assert c.get("/api/workspace/version", headers=a).json()["updatedBy"] == "이운영"
++    # 최신 버전으로 다시 보내면 들어간다 (화면이 하는 일)
++    assert c.post("/api/workspace/changes", json={"version": 2, "changes": stale}, headers=a).json()["version"] == 3
++    names = [x["name"] for x in c.get("/api/workspace", headers=b).json()["data"]["companies"]]
++    assert names == ["가상전자", "예시물산", "늦은회사"]
++
++
++@needs_db
++def test_team_owner_cannot_log_in(monkeypatch):
++    c, _ = make(True, monkeypatch)
++    r = c.post("/api/auth/login", json={"loginId": "__team__", "password": "!", "remember": False})
++    assert r.status_code in (400, 401, 403)
++    assert TEAM_OWNER == "team"
++
++
++@needs_db
++def test_without_shared_each_operator_keeps_own_workspace(monkeypatch):
++    c, _ = make(False, monkeypatch)
++    assert c.get("/api/health").json()["shared"] is False
++    a, b = login(c, "김운영", "kim"), login(c, "이운영", "lee")
++    c.put("/api/workspace", json={"data": WS, "version": 0}, headers=a)
++    assert c.get("/api/workspace", headers=b).json()["data"] is None
+diff --git a/eval-board/server/tests/test_store.py b/eval-board/server/tests/test_store.py
+index f47ec91..7a65112 100644
+--- a/eval-board/server/tests/test_store.py
++++ b/eval-board/server/tests/test_store.py
+@@ -94,7 +94,7 @@ def test_register_login_and_workspace_roundtrip(client):
+     ws = full_workspace()
+     r = c.put("/api/workspace", json={"data": ws, "version": 0}, headers=auth)
+     assert r.status_code == 200 and r.json()["version"] == 1
+-    assert c.get("/api/workspace", headers=auth).json() == {"data": ws, "version": 1}
++    assert c.get("/api/workspace", headers=auth).json() == {"data": ws, "version": 1, "shared": False}
+     # 다른 기기(새 로그인)에서도 같은 데이터
+     t2 = c.post("/api/auth/login", json={"loginId": "hong", "password": "pass-1234", "remember": True}).json()["token"]
+     assert c.get("/api/workspace", headers={"Authorization": f"Bearer {t2}"}).json()["data"] == ws

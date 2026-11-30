@@ -1,0 +1,133 @@
+/*
+ * 층 순서: 기존 CSS(legacy)는 Tailwind 기본(base)보다 위, 부품·유틸리티(components, utilities)보다 아래.
+ * 그래서 Tailwind 클래스가 항상 이기고, 아직 옮기지 않은 화면은 기존 모양을 그대로 쓴다.
+ */
+@layer theme, base, legacy, components, utilities;
+
+@import "tailwindcss";
+@import "tw-animate-css";
+/* 색·간격·점수 수준 색 변수 (기존 화면과 Tailwind 화면이 같이 쓴다) */
+@import "./tokens.css";
+@import "./base.css" layer(legacy);
+@import "./components.css" layer(legacy);
+
+/*
+ * Tailwind + shadcn/ui 테마. shadcn 기본(neutral)에 주 색만 고객사(FN이노에듀) 파랑으로 바꿨다.
+ * 점수 수준 8색·상태 색은 tokens.css 그대로 쓴다 (scale5.ts와 같아야 함).
+ * 아직 옮기지 않은 화면은 기존 base.css · components.css를 그대로 쓴다.
+ */
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #1c2430;
+  --card: #ffffff;
+  --card-foreground: #1c2430;
+  --popover: #ffffff;
+  --popover-foreground: #1c2430;
+  --primary: #0076c9;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f4f7;
+  --secondary-foreground: #1c2430;
+  --muted: #f4f5f7;
+  --muted-foreground: #5b6470;
+  --accent: #eaf3fb;
+  --accent-foreground: #0a4f86;
+  --destructive: #d92d20;
+  --border: #e3e6ea;
+  --input: #d5dae0;
+  --ring: #0076c9;
+}
+
+/* 글꼴은 inline이 아닌 @theme에 둬야 변수로 출력되어 Tailwind 기본 스타일(html 글꼴)이 쓸 수 있다 */
+@theme {
+  --default-transition-duration: 220ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-sans: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+}
+
+/* 팝업·메뉴(tw-animate)가 열리고 닫힐 때도 같은 부드러운 곡선 */
+.animate-in,
+.animate-out {
+  --tw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 시작(로딩) 화면: 하양 바탕 + 고객사 파랑. 기존 CSS(legacy 층)의 숯색 바탕을 덮는다 */
+.c-intro {
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.c-intro__brand {
+  color: var(--primary);
+}
+
+.c-intro__title {
+  color: var(--foreground);
+}
+
+.c-intro__sub,
+.c-intro__meta,
+.c-intro__skip {
+  color: var(--muted-foreground);
+}
+
+.c-intro__skip:focus-visible {
+  outline-color: var(--ring);
+}
+
+.c-intro__bar {
+  background: var(--border);
+}
+
+.c-intro__bar::after {
+  background: var(--primary);
+}
+
+/* 움직임 줄이기 설정이면 움직임을 거의 없앤다 */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --default-transition-duration: 1ms;
+    --m-in: 1ms;
+    --m-out: 1ms;
+    --m-panel: 1ms;
+    --m-open: 1ms;
+  }
+}
